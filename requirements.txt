@@ -1,0 +1,8 @@
+# Pinned to minor versions: RL results are seed-sensitive, and a silent
+# minigrid update that changes level generation would make old and new
+# runs incomparable without anything appearing to break.
+torch>=2.0,<3.0
+minigrid>=3.0,<4.0
+gymnasium>=1.0,<2.0
+numpy>=1.24
+matplotlib>=3.7

@@ -1,0 +1,57 @@
+# --- Experiment outputs -------------------------------------------------
+# Model checkpoints are ~3.5 MB each. With 5 configurations x 5 seeds x
+# several checkpoints per run this reaches hundreds of MB, which GitHub
+# will not thank you for. The *results* are the JSON files, and those are
+# a few KB each -- so we ignore the weights and keep the numbers.
+runs/**/*.pt
+*.pt
+*.pth
+*.ckpt
+
+# Keep the numbers: history.json, diagnostic.json and friends are the
+# actual record of every experiment and belong in version control.
+!runs/**/*.json
+
+# Rendered figures: regenerate from the JSON rather than committing PNGs
+# that churn on every run.
+figures/
+*.png
+*.pdf
+# ...except anything deliberately kept for the report:
+!report/figures/*.png
+!report/figures/*.pdf
+
+# --- Python -------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- Editors and OS -----------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# --- Logging ------------------------------------------------------------
+wandb/
+tensorboard/
+*.log
