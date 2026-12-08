@@ -60,11 +60,11 @@ in the progress and final reports.
 
 | Area | Owner |
 |---|---|
-| `modality/envs.py` — ablation wrappers, step budget | *[Name]* |
+| `modality/envs.py` — ablation wrappers, step budget | *Jieun* |
 | `modality/model.py` — encoders, fusion | *shared* |
 | `modality/ppo.py` — trainer | *shared* |
-| `modality/evaluate.py` — reliance metrics | *[Name]* |
-| `level_audit.py` — chance baselines | *[Name]* |
-| Interventions — strict GoTo, alignment loss | *[Name]* |
-| Compositional split and its evaluation | *[Name]* |
-| Multi-seed driver and plotting | *[Name]* |
+| `modality/evaluate.py` — reliance metrics | *Jieun* |
+| `level_audit.py` — chance baselines | *Jieun* |
+| Interventions — strict GoTo, alignment loss | *Jieun, Amy* |
+| Compositional split and its evaluation | *Jieun, Amy* |
+| Multi-seed driver and plotting | *Jieun, Amy* |
