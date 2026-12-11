@@ -213,3 +213,36 @@ via the shortcut. It is: at equal success, higher LR **and** better
 generalization to colour×object instruction combinations held out of training.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions.
+
+## Level 3: instruction-alignment auxiliary loss
+
+`interventions/` adds a small MLP head that classifies whether an instruction
+matches the current observation (or episode), computed from the policy's own
+fused features, so its gradient reaches the CNN, GRU and FiLM. Negatives are
+real instructions with a different (colour, type) target. `lambda_align = 0`
+builds no head and reproduces the baseline exactly. The only change to
+trainer code is the optional `extra_losses` hook in `modality/ppo.py`
+(plus `Config.num_threads`).
+
+```bash
+pip install -r requirements.txt
+
+# sweep: 6 conditions x 3 seeds, 3 parallel single-thread processes
+python scripts/run_interventions.py --phase sweep --jobs 3
+# final: baseline + chosen lambda, 5 seeds (reuses finished sweep seeds 0-2)
+python scripts/run_interventions.py --phase final --lambda-final 0.5 --jobs 3
+# add --aux-mode trajectory and/or --aux-success-only for the variants
+# quick check: --conditions baseline align_lambda_0.5 --seeds 0 --total-steps 100000 --out runs/smoke
+
+python scripts/analyze.py --runs runs/interventions --out figures/interventions
+python -m pytest tests
+```
+
+Outputs: `runs/interventions/<condition>_s<seed>/{results.csv, config.json,
+history.json, *.pt}`, merged into `runs/interventions/all_results.csv`
+(run_id, condition, seed, step, eval_condition, success, se, n_episodes).
+Interrupted runs restart from scratch; finished runs are skipped.
+Analysis writes `reliance_vs_step.png`, `final_bars.png`,
+`results_table.{csv,md}` to `figures/interventions/`. LR = normal −
+lang_random, VR = normal − vis_blank; differences under 0.05 are flagged †.
+The held-out colour×object evaluation is not wired in yet (no split exists).
