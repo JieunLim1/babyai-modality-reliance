@@ -97,9 +97,23 @@ def main():
                     choices=["normal", "blank"],
                     help="'blank' trains without language: the vision-only "
                          "ceiling control")
+    ap.add_argument("--strict-goto", action="store_true",
+                    help="intervention 2: end the episode when the agent "
+                         "walks into a wrong object. With --skip-train this "
+                         "only changes EVALUATION, which is the cheap "
+                         "viability check before committing to training runs.")
+    ap.add_argument("--strict-penalty", type=float, default=0.0,
+                    help="reward on hitting a wrong object (default 0.0)")
+    ap.add_argument("--strict-soft", action="store_true",
+                    help="apply the penalty but do NOT end the episode -- the "
+                         "fallback if hard termination stops learning")
     ap.add_argument("--episodes", type=int, default=400)
     ap.add_argument("--skip-train", action="store_true")
     a = ap.parse_args()
+
+    strict = {"strict_goto": a.strict_goto,
+              "strict_penalty": a.strict_penalty,
+              "strict_terminate": not a.strict_soft}
 
     run_dir = f"runs/{a.name}"
     if not a.skip_train:
@@ -109,10 +123,47 @@ def main():
                      film_identity_init=not a.film_random_init,
                      train_lang_mode=a.train_lang,
                      step_budget=a.budget or None,
-                     checkpoint_every=max(a.steps // 4, 1), log_every=20))
+                     checkpoint_every=max(a.steps // 4, 1), log_every=20,
+                     **strict))
+
+    # A strict-GoTo evaluation of a policy that was NOT trained under the
+    # rule is the viability check, not a result. It writes to its own file so
+    # it cannot overwrite the baseline's diagnostic.json, and it skips the
+    # per-checkpoint curve, which would re-evaluate every checkpoint under a
+    # rule none of them were trained on.
+    viability = a.strict_goto and a.skip_train
+
+    if viability:
+        print("\n== VIABILITY CHECK: existing policy under strict GoTo ==")
+        print("   Evaluation only -- this policy was never trained under the "
+              "rule.\n"
+              "   normal barely moves  -> a grounded route survives; training "
+              "will work.\n"
+              "   normal collapses too -> the rule punishes ordinary "
+              "navigation. Soften it\n"
+              "                           (--strict-soft --strict-penalty "
+              "-0.1) before\n"
+              "                           spending an hour on training runs.")
+        base = json.load(open(f"{run_dir}/diagnostic.json"))["final"] \
+            if os.path.exists(f"{run_dir}/diagnostic.json") else None
+        if base:
+            print(f"\n   for reference, without strict: normal "
+                  f"{base['normal']['success']:.3f}, "
+                  f"LR {base['LR_random']:+.3f}\n")
 
     print("\n== final diagnostic ==")
-    diag = diagnose(f"{run_dir}/final.pt", n_episodes=a.episodes)
+    diag = diagnose(f"{run_dir}/final.pt", n_episodes=a.episodes,
+                    override_cfg=strict if a.strict_goto else None)
+
+    if viability:
+        out = f"{run_dir}/diagnostic_strict_eval.json"
+        json.dump({"final": diag, "curve": [], "note":
+                   "strict GoTo applied at EVALUATION only; the policy was "
+                   "trained without it. Viability check, not a result."},
+                  open(out, "w"), indent=2)
+        print(f"\nwrote {out}  (baseline diagnostic.json left untouched)")
+        return
+
     print("\n== reliance over training ==")
     curve = reliance_over_training(run_dir)
     history = json.load(open(f"{run_dir}/history.json"))

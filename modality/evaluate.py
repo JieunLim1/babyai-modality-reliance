@@ -56,7 +56,11 @@ def run_condition(net, vocab, pool, cfg, lang_mode, vis_mode,
         make_env(cfg["env_id"], vocab, pool, cfg["max_len"],
                  lang_mode=lang_mode, vis_mode=vis_mode,
                  seed=base_seed + i,
-                 step_budget=cfg.get("step_budget")) for i in range(n_envs)
+                 step_budget=cfg.get("step_budget"),
+                 strict_goto=cfg.get("strict_goto", False),
+                 strict_penalty=cfg.get("strict_penalty", 0.0),
+                 strict_terminate=cfg.get("strict_terminate", True))
+        for i in range(n_envs)
     ])
     obs, _ = envs.reset(seed=[base_seed + i for i in range(n_envs)])
     img = torch.as_tensor(obs["image"], dtype=torch.long)
@@ -83,8 +87,18 @@ def run_condition(net, vocab, pool, cfg, lang_mode, vis_mode,
     return float(s.mean()), float(np.sqrt(s.mean() * (1 - s.mean()) / len(s)))
 
 
-def diagnose(ckpt_path, n_episodes=300, deterministic=False, verbose=True):
+def diagnose(ckpt_path, n_episodes=300, deterministic=False, verbose=True,
+             override_cfg=None):
+    """Evaluate a trained policy under every ablation condition.
+
+    override_cfg changes the EVALUATION environment without retraining. That
+    is what makes the intervention-2 viability check cheap: take the existing
+    baseline, evaluate it under strict GoTo, and see whether a grounded policy
+    survives the rule before spending an hour of training runs on it.
+    """
     net, vocab, cfg = load(ckpt_path)
+    if override_cfg:
+        cfg = {**cfg, **override_cfg}
     _, pool = build_vocab(cfg["env_id"], seed=cfg["seed"])
     out = {}
     for name, kw in CONDITIONS.items():
