@@ -1,0 +1,52 @@
+{
+  "final": {
+    "normal": {
+      "success": 0.6975,
+      "stderr": 0.02296702799667384
+    },
+    "lang_random": {
+      "success": 0.51,
+      "stderr": 0.024994999499899976
+    },
+    "lang_blank": {
+      "success": 0.6025,
+      "stderr": 0.02446904932767107
+    },
+    "lang_shuffled": {
+      "success": 0.6825,
+      "stderr": 0.023275187969165792
+    },
+    "vis_blank": {
+      "success": 0.02,
+      "stderr": 0.007
+    },
+    "vis_random": {
+      "success": 0.245,
+      "stderr": 0.02150436002302789
+    },
+    "LR_random": 0.1875,
+    "LR_blank": 0.09499999999999997,
+    "VR_blank": 0.6775,
+    "VR_random": 0.4525
+  },
+  "curve": [
+    {
+      "step": 125952,
+      "success": 0.51,
+      "LR": 0.0,
+      "VR": 0.28500000000000003
+    },
+    {
+      "step": 250880,
+      "success": 0.62,
+      "LR": 0.05999999999999994,
+      "VR": 0.535
+    },
+    {
+      "step": 375808,
+      "success": 0.615,
+      "LR": 0.10999999999999999,
+      "VR": 0.54
+    }
+  ]
+}
