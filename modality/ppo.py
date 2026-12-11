@@ -60,12 +60,17 @@ class Config:
     out_dir: str = "runs/default"
     checkpoint_every: int = 125_000
     log_every: int = 20
+    num_threads: int | None = None   # None = all cores (previous behaviour)
 
 
-def train(cfg: Config):
+def train(cfg: Config, extra_losses=None):
+    """`extra_losses`: optional hook, called once per minibatch as
+    `extra_losses(net, mb, rollout) -> (loss_tensor, log_dict)`; the returned
+    loss is added to the PPO loss. It must expose `.parameters()` so they are
+    optimised too. With `extra_losses=None` this function is unchanged."""
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
-    torch.set_num_threads(max(1, os.cpu_count() or 1))
+    torch.set_num_threads(cfg.num_threads or max(1, os.cpu_count() or 1))
     os.makedirs(cfg.out_dir, exist_ok=True)
 
     vocab, pool = build_vocab(cfg.env_id, seed=cfg.seed)
@@ -79,7 +84,10 @@ def train(cfg: Config):
     net = ActorCritic(len(vocab), n_actions, fusion=cfg.fusion,
                       lang_encoder=cfg.lang_encoder,
                       film_identity_init=cfg.film_identity_init)
-    opt = optim.Adam(net.parameters(), lr=cfg.lr, eps=1e-5)
+    params = list(net.parameters())
+    if extra_losses is not None:
+        params += list(extra_losses.parameters())
+    opt = optim.Adam(params, lr=cfg.lr, eps=1e-5)
 
     batch = cfg.n_envs * cfg.n_steps
     mb_size = batch // cfg.n_minibatches
@@ -150,7 +158,12 @@ def train(cfg: Config):
         f_ret = ret.reshape(batch)
 
         idx = np.arange(batch)
-        ent_log, kl_log = [], []
+        ent_log, kl_log, aux_logs = [], [], []
+        rollout = None
+        if extra_losses is not None:
+            rollout = dict(img=f_img, tok=f_tok, rew=b_rew, done=b_done,
+                           next_done=done, n_steps=cfg.n_steps,
+                           n_envs=cfg.n_envs, update=update)
         for _ in range(cfg.epochs):
             np.random.shuffle(idx)
             for s in range(0, batch, mb_size):
@@ -164,9 +177,13 @@ def train(cfg: Config):
                     -madv * ratio.clamp(1 - cfg.clip, 1 + cfg.clip)).mean()
                 vloss = 0.5 * ((val - f_ret[mb]) ** 2).mean()
                 loss = pg - cfg.ent_coef * ent.mean() + cfg.vf_coef * vloss
+                if extra_losses is not None:
+                    aux, aux_log = extra_losses(net, mb, rollout)
+                    loss = loss + aux
+                    aux_logs.append(aux_log)
                 opt.zero_grad()
                 loss.backward()
-                nn.utils.clip_grad_norm_(net.parameters(), cfg.max_grad_norm)
+                nn.utils.clip_grad_norm_(params, cfg.max_grad_norm)
                 opt.step()
                 ent_log.append(ent.mean().item())
                 with torch.no_grad():
@@ -180,6 +197,10 @@ def train(cfg: Config):
                    "entropy": float(np.mean(ent_log)),
                    "approx_kl": float(np.mean(kl_log)),
                    "fps": int(gstep / (time.time() - t0))}
+            for k in sorted({k for d in aux_logs for k in d}):
+                v = [d[k] for d in aux_logs if d.get(k) is not None]
+                if v:
+                    rec[k] = float(np.mean(v))
             history.append(rec)
             # Entropy is logged on purpose: a small policy can collapse to a
             # single action within a few dozen updates, and the success curve
