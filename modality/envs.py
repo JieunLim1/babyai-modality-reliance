@@ -175,6 +175,71 @@ class StepBudgetWrapper(gym.Wrapper):
         return out
 
 
+class StrictGoToWrapper(gym.Wrapper):
+    """End the episode when the agent tries to walk INTO a non-target object.
+
+    Intervention 2, the reward-level one. BabyAI's GoToInstr.verify() has no
+    failure branch -- reaching a wrong object returns "continue" and the
+    episode carries on, so trying every object in turn costs only time. That
+    is the shortcut's free lunch. This wrapper removes it: the agent gets one
+    real attempt, so a blind policy's expected success falls toward 1/N.
+
+    BabyAI already does this for doors (OpenInstr has a strict mode that
+    returns "failure" on the wrong door) and simply did not extend it to
+    GoTo. This is that extension, not a new idea.
+
+    THE TRIGGER WAS CHOSEN BY MEASUREMENT -- do not loosen it casually.
+    Per episode at a 20-step budget, under a random policy:
+
+        any timestep facing a wrong object      2.04   far too aggressive
+        newly faces a wrong object              1.24
+        tries to walk into a wrong object       0.71   <- this one
+
+    Objects are obstacles, so an agent sits facing one while it turns away,
+    and every such timestep would fire a "facing" trigger. Requiring an
+    attempted forward move means the agent chose to approach -- a deliberate
+    act, not navigating past.
+
+    penalty=0.0 ends the episode with no reward. A negative value punishes
+    further; with terminate=False it is a cost without ending the episode,
+    which is the softer variant to fall back on if hard termination stops
+    the agent learning at all.
+    """
+
+    TARGET_TYPES = ("ball", "box", "key")
+    FORWARD = 2
+
+    def __init__(self, env, penalty: float = 0.0, terminate: bool = True):
+        super().__init__(env)
+        self.penalty = penalty
+        self.terminate = terminate
+
+    def _wrong_object_ahead(self) -> bool:
+        u = self.env.unwrapped
+        cell = u.grid.get(*u.front_pos)
+        if cell is None or cell.type not in self.TARGET_TYPES:
+            return False
+        desc = getattr(getattr(u, "instrs", None), "desc", None)
+        if desc is None:            # level without a single-object mission
+            return False
+        matches = (cell.type == desc.type
+                   and (desc.color is None or cell.color == desc.color))
+        return not matches
+
+    def step(self, action):
+        # Check BEFORE stepping: after the move the agent may have turned,
+        # and front_pos would name a different cell.
+        about_to_bump = (int(action) == self.FORWARD
+                         and self._wrong_object_ahead())
+        obs, r, term, trunc, info = self.env.step(action)
+        if about_to_bump and not term:
+            info["wrong_object"] = True
+            if self.terminate:
+                return obs, self.penalty, True, trunc, info
+            return obs, r + self.penalty, term, trunc, info
+        return obs, r, term, trunc, info
+
+
 def needs_full_actions(env_id: str) -> bool:
     """True for levels where pickup/drop/toggle actually do something."""
     return "GoTo" not in env_id
@@ -182,11 +247,15 @@ def needs_full_actions(env_id: str) -> bool:
 
 def make_env(env_id, vocab, pool, max_len=12, lang_mode="normal",
              vis_mode="normal", seed=0, restrict_actions=True,
-             step_budget=None):
+             step_budget=None, strict_goto=False, strict_penalty=0.0,
+             strict_terminate=True):
     def thunk():
         env = gym.make(env_id)
         if restrict_actions and not needs_full_actions(env_id):
             env = NavActionsWrapper(env)
+        if strict_goto:
+            # Before the budget wrapper, so its reset still sets max_steps.
+            env = StrictGoToWrapper(env, strict_penalty, strict_terminate)
         if step_budget:
             env = StepBudgetWrapper(env, step_budget)
         env = AblationWrapper(env, vocab, pool, max_len, lang_mode, vis_mode)

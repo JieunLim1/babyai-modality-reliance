@@ -1,0 +1,34 @@
+{
+  "final": {
+    "normal": {
+      "success": 0.59,
+      "stderr": 0.024591665254715876
+    },
+    "lang_random": {
+      "success": 0.6,
+      "stderr": 0.02449489742783178
+    },
+    "lang_blank": {
+      "success": 0.5925,
+      "stderr": 0.024568463016639848
+    },
+    "lang_shuffled": {
+      "success": 0.61,
+      "stderr": 0.024387496796514398
+    },
+    "vis_blank": {
+      "success": 0.14,
+      "stderr": 0.01734935157289747
+    },
+    "vis_random": {
+      "success": 0.16,
+      "stderr": 0.01833030277982336
+    },
+    "LR_random": -0.010000000000000009,
+    "LR_blank": -0.0025000000000000577,
+    "VR_blank": 0.44999999999999996,
+    "VR_random": 0.42999999999999994
+  },
+  "curve": [],
+  "note": "strict GoTo applied at EVALUATION only; the policy was trained without it. Viability check, not a result."
+}
