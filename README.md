@@ -150,16 +150,30 @@ standard error of zero — early language reliance is *indistinguishable from
 zero*, not harmful. One seed. The error bars above are within-run binomial
 only and say nothing about across-seed variance, which in RL is usually larger.
 
-## Layout
+## Files
 
-```
-modality/envs.py       ablation wrappers, vocab, step budget, action restriction
-modality/model.py      CNN + GRU actor-critic; FiLM / concat / none fusion
-modality/ppo.py        PPO trainer (hand-written: interventions modify the objective)
-modality/evaluate.py   reliance measurement
-level_audit.py         chance baselines — run before trusting any number
-run_diagnostic.py      train → diagnose → plot
-```
+| File | What it does |
+|---|---|
+| `modality/envs.py` | ablation wrappers, vocabulary, step budget, action restriction, strict-GoTo wrapper |
+| `modality/model.py` | CNN + GRU actor-critic; FiLM / concat / none fusion |
+| `modality/ppo.py` | hand-written PPO trainer, with an optional `extra_losses` hook for auxiliary objectives |
+| `modality/evaluate.py` | loads a checkpoint and measures Language / Vision Reliance under six ablations |
+| `level_audit.py` | random-policy chance baseline per level and step budget |
+| `run_diagnostic.py` | train → diagnose → per-checkpoint reliance → figure |
+| `sweep.sh` | budget sweep for Intervention 1 (5 budgets × 3 seeds) |
+| `aggregate.py` | across-seed means and standard errors; budget-sweep figure |
+| `probe.py` | counts how often a trained policy faces versus walks into a wrong object |
+| `demo.py` | renders the side-by-side demo GIFs used in the slides |
+| `interventions/negatives.py` | samples mismatched but well-formed instructions for the alignment loss |
+| `interventions/aux_alignment.py` | alignment head and loss (Intervention 3) and its PPO hook |
+| `scripts/run_interventions.py` | parallel, resumable conditions × seeds runner |
+| `scripts/analyze.py` | bootstrap intervals, results table, reliance-vs-step figures |
+| `scripts/plot_report_figure.py` | the two-panel LR-versus-step figure used in the report |
+| `tests/test_interventions.py` | tests for negatives, λ = 0 equivalence, gradient flow, resume, analysis |
+| `runs/` | per-run results (JSON, CSV); checkpoints are not committed |
+| `report/figures/` | figures and demo GIFs used in the report and slides |
+| `CONTRIBUTING.md` | workflow conventions and who owns what |
+| `requirements.txt` | Python dependencies |
 
 Agent: **891,520 parameters**, of which the language pathway is 19,296 (2%).
 Vocabulary is **15 tokens** over 35 possible instructions. Trained from
@@ -197,19 +211,22 @@ Four, and they are the sort of thing to re-check if you change anything.
   that natural language would not.
 - **Run at least 3 seeds before reporting anything.**
 
-## Next
+## Status of the three interventions
 
-The diagnostic stage is complete. The intervention stage makes the shortcut
-unprofitable at three levels and tests whether that buys generalization:
+The intervention stage makes the shortcut unprofitable at three levels:
 
-1. **Environment** — shorten the step budget (implemented, `--budget`)
-2. **Reward** — end the episode when the agent walks into a wrong object
-   (not yet implemented; see CONTRIBUTING.md for where it goes)
-3. **Loss** — auxiliary instruction–trajectory alignment term (not yet
-   implemented)
+1. **Environment: shorter step budget.** Done (`--budget`, `sweep.sh`). Across
+   five budgets and three seeds, LR is 0.126 at loose budgets and 0.214 at
+   tight ones. That split was chosen after seeing the data (p = 0.009); the
+   pre-specified trend is weaker (p = 0.13).
+2. **Reward: end the episode on a wrong object.** Implemented
+   (`StrictGoToWrapper`, `strict_goto` flags) and found not to work. A trained
+   policy walks into a wrong object 0.01 times per episode, because objects
+   are obstacles and it learns to stop in front of them. Triggering on
+   proximity would fire 2.39 times per episode and penalise normal navigation.
+3. **Loss: instruction-alignment auxiliary term.** Done, see below.
 
-The claim is not a higher success rate — the baseline already achieves that
-via the shortcut. It is: at equal success, higher LR **and** better
+Not done: the compositional split, which would test whether higher LR buys
 generalization to colour×object instruction combinations held out of training.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions.
@@ -228,13 +245,15 @@ trainer code is the optional `extra_losses` hook in `modality/ppo.py`
 pip install -r requirements.txt
 
 # sweep: 6 conditions x 3 seeds, 3 parallel single-thread processes
+# (long_baseline_4x is in the grid but was not run)
 python scripts/run_interventions.py --phase sweep --jobs 3
 # final: baseline + chosen lambda, 5 seeds (reuses finished sweep seeds 0-2)
-python scripts/run_interventions.py --phase final --lambda-final 0.5 --jobs 3
+python scripts/run_interventions.py --phase final --lambda-final 1.0 --jobs 3
 # add --aux-mode trajectory and/or --aux-success-only for the variants
 # quick check: --conditions baseline align_lambda_0.5 --seeds 0 --total-steps 100000 --out runs/smoke
 
 python scripts/analyze.py --runs runs/interventions --out figures/interventions
+python scripts/plot_report_figure.py   # LR vs step and vs success
 python -m pytest tests
 ```
 
@@ -246,3 +265,28 @@ Analysis writes `reliance_vs_step.png`, `final_bars.png`,
 `results_table.{csv,md}` to `figures/interventions/`. LR = normal −
 lang_random, VR = normal − vis_blank; differences under 0.05 are flagged †.
 The held-out colour×object evaluation is not wired in yet (no split exists).
+
+### Results
+
+`GoToLocalS8N7`, 20-step budget, 500k steps, 400 evaluation episodes per
+condition. Success and Language Reliance (LR = normal − `lang_random`) are
+means over seeds; brackets are 95% bootstrap intervals over seeds.
+
+| condition | seeds | success | LR |
+|---|---|---|---|
+| baseline | 5 | 0.687 | 0.165 [0.140, 0.189] |
+| align λ = 0.1 | 3 | 0.657 | 0.160 [0.077, 0.247] |
+| align λ = 0.5 | 3 | 0.689 | 0.258 [0.155, 0.345] |
+| **align λ = 1.0** | 5 | 0.686 | **0.316 [0.247, 0.374]** |
+| baseline, 2× steps (1M) | 3 | 0.741 | 0.273 [0.207, 0.388] |
+
+At λ = 1.0, LR roughly doubles at unchanged success, and the effect grows with
+λ. On seeds 3 and 4, run after λ was chosen, LR is 0.311 against 0.155. Reliance
+also appears earlier in training (LR > 0.10 at 150k steps against 350k for the
+baseline).
+
+Caveats. The baseline's LR is still rising at 500k steps, so part of the gap is
+speed; the 2× baseline reaches 0.273, with an interval that overlaps λ = 1.0's.
+λ = 1.0 is the edge of the grid. The alignment head reaches only 0.65–0.68
+accuracy because it sees a single frame. Whether higher reliance helps on
+unseen instructions is untested.
